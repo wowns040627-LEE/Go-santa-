@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Santa's 2-2-1 Sleigh Run</title>
+  <title>Go Santa!</title>
   <style>
     * {
       box-sizing: border-box;
@@ -106,7 +106,7 @@
       padding: 20px;
     }
     .overlay.hidden { display: none; }
-    .overlay h1 { font-size: clamp(24px, 4vw, 48px); letter-spacing: 1px; text-shadow: 0 4px 20px rgba(255, 215, 0, 0.4); }
+    .overlay h1 { font-size: clamp(28px, 4.5vw, 54px); letter-spacing: 1px; text-shadow: 0 4px 20px rgba(255, 215, 0, 0.45); }
     .overlay p { font-size: clamp(13px, 1.6vw, 18px); color: #dce7ff; line-height: 1.5; }
     .start-btn {
       margin-top: 8px;
@@ -181,11 +181,11 @@
     </div>
 
     <div id="overlay" class="overlay">
-      <h1 id="overlayTitle">🎅 산타의 2-2-1 썰매 런</h1>
+      <h1 id="overlayTitle">🎅 Go Santa!</h1>
       <p id="overlayDesc">
         쿠키 <b>+1점</b> · 굴뚝 선물 배달 <b>+10점</b> · 막대사탕 <b>+3점</b><br />
         <b>C-H-R-I-S-T-M-A-S</b> 9글자를 모으면 오로라 피버타임(비행 모드)!<br />
-        루돌프 2-2-1(HP 3) · 낭떠러지 추락 시 즉시 게임오버
+        체력 하트 3개 · 낭떠러지 추락 시 즉시 게임오버
       </p>
       <button id="startBtn" class="start-btn" type="button">게임 시작</button>
     </div>
@@ -537,7 +537,7 @@
         combo = 0;
         SFX.hit();
         spawnBurst(CFG.sleighX + 120, sleighY + 24, '#ff7675', 22, 260);
-        addFloatText(CFG.sleighX + 60, sleighY - 24, hp === 2 ? '2-1 대형!' : hp === 1 ? '리더 단독!' : '앗!', '#ff7675', 24);
+        addFloatText(CFG.sleighX + 60, sleighY - 24, hp > 0 ? '앗! 체력 -1' : '으악!', '#ff7675', 24);
         if (hp <= 0) gameOver('루돌프들이 지쳐버렸어요!');
       }
 
@@ -681,10 +681,11 @@
 
         obstacles.forEach((o) => {
           o.x -= dx;
+          // 버그 수정: sleighH -> CFG.sleighH
           if (!o.hit && feverTimer <= 0 &&
               CFG.sleighX + CFG.sleighW - 8 > o.x &&
               CFG.sleighX + 10 < o.x + o.w &&
-              sleighY + sleighH - 6 > o.y &&
+              sleighY + CFG.sleighH - 6 > o.y &&
               sleighY + 6 < o.y + o.h) {
             o.hit = true;
             takeDamage();
@@ -1040,17 +1041,20 @@
         });
         ctx.globalAlpha = 1;
 
+        // 좌측 상단 HUD (하트 3개 체력 표시)
         ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.beginPath();
         ctx.roundRect(22, 18, 250, 74, 12);
         ctx.fill();
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 26px sans-serif';
-        ctx.fillText(`점수: ${score}`, 38, 52);
+        ctx.fillText(`점수: ${score}`, 38, 50);
         ctx.font = '16px sans-serif';
         ctx.fillStyle = '#ffeaa7';
-        ctx.fillText(`선물: ${delivered}채  |  대형: ${hp === 3 ? '2-2-1' : hp === 2 ? '2-1' : hp === 1 ? '1' : '0'}`, 38, 78);
+        const hearts = '❤️'.repeat(Math.max(0, hp)) + '🤍'.repeat(Math.max(0, 3 - hp));
+        ctx.fillText(`선물: ${delivered}채  |  ${hearts}`, 38, 78);
 
         const startX = CFG.W - 490;
         for (let i = 0; i < CFG.feverWord.length; i++) {
