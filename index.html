@@ -205,6 +205,28 @@
       const rotateNotice = document.getElementById('rotateNotice');
       const dismissRotate = document.getElementById('dismissRotate');
 
+      // 저장소: 최고점수 & 누적점수
+      const STORAGE_BEST = 'go_santa_best_score_v1';
+      const STORAGE_TOTAL = 'go_santa_total_score_v1';
+
+      function loadInt(key) {
+        try {
+          const v = parseInt(localStorage.getItem(key) || '0', 10);
+          return Number.isFinite(v) && v >= 0 ? v : 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function saveInt(key, val) {
+        try {
+          localStorage.setItem(key, String(Math.max(0, Math.floor(val))));
+        } catch (_) {}
+      }
+
+      let bestScore = loadInt(STORAGE_BEST);
+      let totalScore = loadInt(STORAGE_TOTAL);
+
       // Web Audio 효과음 엔진
       const SFX = (() => {
         let audioCtx = null;
@@ -252,10 +274,23 @@
             tone(660, 990, 0.09, 'triangle', 0.1);
             tone(990, 1320, 0.12, 'triangle', 0.09, 0.06);
           },
+          hoHoHo() {
+            // 산타 "호-호-호!" 웃음소리 합성
+            [0, 0.15, 0.30].forEach((d, idx) => {
+              const base = idx === 2 ? 255 : 225;
+              tone(base, base * 0.76, 0.12, 'triangle', 0.15, d);
+              tone(base * 2.02, base * 1.55, 0.09, 'sine', 0.05, d);
+            });
+          },
           deliver(perfect) {
-            tone(587, 880, 0.11, 'triangle', 0.13, 0);
-            tone(880, 1174, 0.18, 'triangle', 0.14, 0.08);
-            if (perfect) tone(1568, 1760, 0.22, 'sine', 0.11, 0.16);
+            tone(587, 880, 0.11, 'triangle', 0.12, 0);
+            tone(880, 1174, 0.16, 'triangle', 0.12, 0.07);
+            if (perfect) tone(1568, 1760, 0.2, 'sine', 0.1, 0.14);
+          },
+          merryCombo() {
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+              tone(f, f * 1.03, 0.16, 'triangle', 0.13, i * 0.08);
+            });
           },
           letter() {
             tone(523, 659, 0.1, 'triangle', 0.12, 0);
@@ -349,7 +384,7 @@
       let speed = CFG.baseSpeed;
       let score = 0;
       let delivered = 0;
-      let combo = 0;
+      let deliveryCombo = 0;
       let hp = 3;
       let invuln = 0;
 
@@ -363,9 +398,14 @@
       let dropTimer = 0;
 
       let collected = Array(CFG.feverWord.length).fill(false);
-      let nextLetterIdx = 0;
       let letterCooldown = 2.8;
       let feverTimer = 0;
+
+      // 산타 웃음 자막 & 3콤보 배너
+      let santaSubtitleTimer = 0;
+      let santaSubtitleText = '';
+      let bannerTimer = 0;
+      let bannerText = '';
 
       let gaps = [];
       let houses = [];
@@ -378,7 +418,7 @@
 
       let gapTimer = 3.2;
       let houseTimer = 2.2;
-      let obstacleTimer = 2.6;
+      let obstacleTimer = 2.4;
       let itemTimer = 0.55;
 
       function resetGame() {
@@ -386,7 +426,7 @@
         speed = CFG.baseSpeed;
         score = 0;
         delivered = 0;
-        combo = 0;
+        deliveryCombo = 0;
         hp = 3;
         invuln = 0;
 
@@ -400,9 +440,13 @@
         dropTimer = 0;
 
         collected = Array(CFG.feverWord.length).fill(false);
-        nextLetterIdx = 0;
         letterCooldown = 2.8;
         feverTimer = 0;
+
+        santaSubtitleTimer = 0;
+        santaSubtitleText = '';
+        bannerTimer = 0;
+        bannerText = '';
 
         gaps = [];
         houses = [];
@@ -415,12 +459,12 @@
 
         gapTimer = 3.4;
         houseTimer = 2.0;
-        obstacleTimer = 2.6;
+        obstacleTimer = 2.3;
         itemTimer = 0.45;
       }
 
       function addFloatText(x, y, text, color = '#ffeaa7', size = 22) {
-        floatingTexts.push({ x, y, text, color, size, life: 0.9, maxLife: 0.9 });
+        floatingTexts.push({ x, y, text, color, size, life: 0.95, maxLife: 0.95 });
       }
 
       function spawnBurst(x, y, color, count = 14, spd = 220) {
@@ -521,11 +565,19 @@
         return CFG.midSpeed + (CFG.maxSpeed - CFG.midSpeed) * ratio;
       }
 
+      function commitRunScore() {
+        totalScore += score;
+        if (score > bestScore) bestScore = score;
+        saveInt(STORAGE_TOTAL, totalScore);
+        saveInt(STORAGE_BEST, bestScore);
+      }
+
       function gameOver(reason) {
         state = 'gameover';
+        commitRunScore();
         SFX.gameover();
         overlayTitle.textContent = '🎄 게임 오버!';
-        overlayDesc.innerHTML = `${reason}<br />최종 점수: <b>${score}점</b> · 선물 배달: <b>${delivered}채</b>`;
+        overlayDesc.innerHTML = `${reason}<br />이번 점수: <b>${score}점</b> · 최고 점수: <b>${bestScore}점</b> · 누적 점수: <b>${totalScore}점</b>`;
         startBtn.textContent = '다시 도전';
         overlay.classList.remove('hidden');
       }
@@ -534,11 +586,25 @@
         if (invuln > 0 || feverTimer > 0) return;
         hp -= 1;
         invuln = CFG.invulnTime;
-        combo = 0;
+        deliveryCombo = 0;
         SFX.hit();
         spawnBurst(CFG.sleighX + 120, sleighY + 24, '#ff7675', 22, 260);
         addFloatText(CFG.sleighX + 60, sleighY - 24, hp > 0 ? '앗! 체력 -1' : '으악!', '#ff7675', 24);
         if (hp <= 0) gameOver('루돌프들이 지쳐버렸어요!');
+      }
+
+      function spawnObstacle() {
+        const roll = Math.random();
+        if (roll < 0.42) {
+          // 눈사람
+          obstacles.push({ kind: 'snowman', x: CFG.W + 60, y: CFG.groundY - 58, w: 44, h: 58, hit: false });
+        } else if (roll < 0.80) {
+          // 크리스마스 트리
+          obstacles.push({ kind: 'tree', x: CFG.W + 60, y: CFG.groundY - 76, w: 54, h: 76, hit: false });
+        } else {
+          // 선물 상자 바리케이드
+          obstacles.push({ kind: 'crate', x: CFG.W + 60, y: CFG.groundY - 46, w: 46, h: 46, hit: false });
+        }
       }
 
       function update(dt) {
@@ -547,13 +613,14 @@
         speed = computeSpeed(elapsed) * (feverTimer > 0 ? 1.18 : 1);
         if (invuln > 0) invuln = Math.max(0, invuln - dt);
         if (dropTimer > 0) dropTimer = Math.max(0, dropTimer - dt);
+        if (santaSubtitleTimer > 0) santaSubtitleTimer = Math.max(0, santaSubtitleTimer - dt);
+        if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
 
         if (feverTimer > 0) {
           feverTimer -= dt;
           if (feverTimer <= 0) {
             feverTimer = 0;
             collected.fill(false);
-            nextLetterIdx = 0;
             addFloatText(CFG.W / 2, 160, '피버 종료! 착륙!', '#74b9ff', 28);
           }
         }
@@ -631,21 +698,14 @@
 
           obstacleTimer -= dt;
           if (obstacleTimer <= 0) {
-            obstacles.push({
-              x: CFG.W + 60,
-              y: CFG.groundY - 58,
-              w: 44,
-              h: 58,
-              hit: false,
-            });
-            obstacleTimer = Math.max(1.5, 2.8 - elapsed * 0.01) + Math.random() * 1.1;
+            spawnObstacle();
+            obstacleTimer = Math.max(1.4, 2.5 - elapsed * 0.01) + Math.random() * 1.05;
           }
 
           letterCooldown -= dt;
           if (letterCooldown <= 0 && letters.length === 0) {
             const targetIdx = collected.findIndex((c) => !c);
             if (targetIdx !== -1) {
-              nextLetterIdx = targetIdx;
               letters.push({
                 char: CFG.feverWord[targetIdx],
                 idx: targetIdx,
@@ -681,7 +741,6 @@
 
         obstacles.forEach((o) => {
           o.x -= dx;
-          // 버그 수정: sleighH -> CFG.sleighH
           if (!o.hit && feverTimer <= 0 &&
               CFG.sleighX + CFG.sleighW - 8 > o.x &&
               CFG.sleighX + 10 < o.x + o.w &&
@@ -691,7 +750,7 @@
             takeDamage();
           }
         });
-        obstacles = obstacles.filter((o) => o.x + o.w > -80);
+        obstacles = obstacles.filter((o) => o.x + o.w > -90);
 
         gifts.forEach((g) => {
           g.x += (g.vx - speed * 0.55) * dt;
@@ -712,10 +771,22 @@
               h.delivered = true;
               g.hit = true;
               delivered += 1;
-              combo += 1;
+              deliveryCombo += 1;
               score += 10;
               const perfect = Math.abs(g.x - cx) <= 18;
+
               SFX.deliver(perfect);
+              SFX.hoHoHo();
+              santaSubtitleText = '🎅 "호호호!"';
+              santaSubtitleTimer = 1.6;
+
+              if (deliveryCombo > 0 && deliveryCombo % 3 === 0) {
+                bannerText = '🎄 메리 크리스마스! (3연속 배달!)';
+                bannerTimer = 2.4;
+                SFX.merryCombo();
+                spawnBurst(CFG.W / 2, 180, '#ffd32a', 32, 280);
+              }
+
               spawnBurst(cx, topY, '#ffeaa7', perfect ? 20 : 12, 210);
               addFloatText(cx, topY - 20, perfect ? 'PERFECT! +10' : '배달! +10', perfect ? '#ffd32a' : '#55efc4', 24);
               break;
@@ -870,6 +941,73 @@
         ctx.arc(55, 8, 6, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+
+        // 산타 "호호호!" 자막 말풍선
+        if (santaSubtitleTimer > 0) {
+          ctx.save();
+          const alpha = Math.min(1, santaSubtitleTimer * 1.2);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+          ctx.beginPath();
+          ctx.roundRect(CFG.sleighX + 4, sleighY - 54, 128, 34, 12);
+          ctx.fill();
+          ctx.fillStyle = '#c0392b';
+          ctx.font = 'bold 18px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(santaSubtitleText, CFG.sleighX + 68, sleighY - 37);
+          ctx.restore();
+        }
+      }
+
+      function drawObstacle(o) {
+        if (o.kind === 'tree') {
+          const cx = o.x + o.w / 2;
+          ctx.fillStyle = '#6d4c41';
+          ctx.fillRect(cx - 6, o.y + o.h - 14, 12, 14);
+          ctx.fillStyle = '#1e8449';
+          [0, 18, 34].forEach((off, idx) => {
+            const halfW = 14 + idx * 7;
+            const top = o.y + off;
+            const bot = top + 28;
+            ctx.beginPath();
+            ctx.moveTo(cx, top);
+            ctx.lineTo(cx - halfW, bot);
+            ctx.lineTo(cx + halfW, bot);
+            ctx.closePath();
+            ctx.fill();
+          });
+          // 별 & 전구
+          ctx.fillStyle = '#ffd32a';
+          ctx.beginPath();
+          ctx.arc(cx, o.y + 2, 6, 0, Math.PI * 2);
+          ctx.fill();
+          const bulbs = ['#ff4757', '#ffeaa7', '#74b9ff', '#ff9ff3'];
+          for (let i = 0; i < 6; i++) {
+            const blink = (Math.floor(elapsed * 5) + i) % 2 === 0;
+            ctx.fillStyle = blink ? bulbs[i % bulbs.length] : '#dfe6e9';
+            ctx.beginPath();
+            ctx.arc(o.x + 12 + (i % 3) * 14, o.y + 34 + Math.floor(i / 3) * 20, 3.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (o.kind === 'crate') {
+          ctx.fillStyle = '#8e44ad';
+          ctx.fillRect(o.x, o.y, o.w, o.h);
+          ctx.strokeStyle = '#ffd32a';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4);
+          ctx.beginPath();
+          ctx.moveTo(o.x, o.y); ctx.lineTo(o.x + o.w, o.y + o.h);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#fff';
+          ctx.beginPath();
+          ctx.arc(o.x + o.w / 2, o.y + o.h - 18, 18, 0, Math.PI * 2);
+          ctx.arc(o.x + o.w / 2, o.y + 14, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#e17055';
+          ctx.fillRect(o.x + 6, o.y + 24, o.w - 12, 7);
+        }
       }
 
       function render() {
@@ -945,15 +1083,7 @@
           ctx.fillRect(g.x, CFG.groundY, g.w, CFG.H - CFG.groundY);
         });
 
-        obstacles.forEach((o) => {
-          ctx.fillStyle = '#fff';
-          ctx.beginPath();
-          ctx.arc(o.x + o.w / 2, o.y + o.h - 18, 18, 0, Math.PI * 2);
-          ctx.arc(o.x + o.w / 2, o.y + 14, 13, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#e17055';
-          ctx.fillRect(o.x + 6, o.y + 24, o.w - 12, 7);
-        });
+        obstacles.forEach(drawObstacle);
 
         items.forEach((it) => {
           if (it.type === 'cookie') {
@@ -1041,20 +1171,39 @@
         });
         ctx.globalAlpha = 1;
 
-        // 좌측 상단 HUD (하트 3개 체력 표시)
+        // 3연속 선물 배달 배너 ("메리 크리스마스!")
+        if (bannerTimer > 0) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, bannerTimer * 1.1);
+          ctx.fillStyle = 'rgba(214, 48, 49, 0.92)';
+          ctx.beginPath();
+          ctx.roundRect(CFG.W / 2 - 230, 108, 460, 54, 16);
+          ctx.fill();
+          ctx.strokeStyle = '#ffd32a';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 28px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(bannerText, CFG.W / 2, 136);
+          ctx.restore();
+        }
+
+        // 좌측 상단 HUD: 최고점수만 표시 + 하트 3개
+        const shownBest = Math.max(bestScore, score);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.beginPath();
         ctx.roundRect(22, 18, 250, 74, 12);
         ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 26px sans-serif';
-        ctx.fillText(`점수: ${score}`, 38, 50);
-        ctx.font = '16px sans-serif';
         ctx.fillStyle = '#ffeaa7';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.fillText(`최고점수: ${shownBest}`, 38, 50);
+        ctx.font = '18px sans-serif';
         const hearts = '❤️'.repeat(Math.max(0, hp)) + '🤍'.repeat(Math.max(0, 3 - hp));
-        ctx.fillText(`선물: ${delivered}채  |  ${hearts}`, 38, 78);
+        ctx.fillText(`${hearts}  ·  콤보 ${deliveryCombo}`, 38, 78);
 
         const startX = CFG.W - 490;
         for (let i = 0; i < CFG.feverWord.length; i++) {
